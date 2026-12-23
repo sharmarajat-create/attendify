@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Attendify</title>
+<link rel="manifest" href="manifest.json">
+<meta name="claude:search" content="An attendance tracker where you type a name, take a camera photo and the entry is saved on your phone. It shows today’s entries and a monthly day count, styled like a paper register.">
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#14302b;--mut:#587069;--line:#c5d6d0;--acc:#0b6e5f;--on:#fff;--bad:#a62b2b;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1d1a;--card:#172925;--ink:#e3f0ec;--mut:#94aea7;--line:#2e4741;--acc:#55c7b0;--on:#06221d;--bad:#ff9b92}}
+:root[data-theme="dark"]{--bg:#0f1d1a;--card:#172925;--ink:#e3f0ec;--mut:#94aea7;--line:#2e4741;--acc:#55c7b0;--on:#06221d;--bad:#ff9b92}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:20px 16px}
+h1{margin:0;font-size:1.8rem}h2{font-size:1.1rem;margin:28px 0 4px;border-bottom:2px solid var(--acc)}
+p{color:var(--mut);margin:4px 0 16px}
+input,.btn{width:100%;font:inherit;padding:13px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.btn{display:block;text-align:center;background:var(--acc);color:var(--on);font-weight:700;margin-top:10px;cursor:pointer}
+.sr{position:absolute;opacity:0;width:1px;height:1px}
+.sr:focus+.btn{outline:3px solid var(--ink)}
+.row{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.row img{width:48px;height:48px;object-fit:cover;border-radius:6px}
+.row div{flex:1;min-width:0;overflow-wrap:anywhere}.row small{display:block;color:var(--mut)}
+.del{background:none;border:0;color:var(--bad);font:inherit;padding:8px}
+#msg{min-height:1.5em;margin:8px 0;color:var(--ink)}
+</style></head><body><main>
+<h1>Attendify</h1><p id="today"></p>
+<input id="name" placeholder="Apna naam likho" aria-label="Naam" autocomplete="name">
+<select id="kind" class="btn" style="background:var(--card);color:var(--ink)" aria-label="IN ya OUT"><option>IN</option><option>OUT</option></select>
+<input class="sr" type="file" id="cam" accept="image/*" capture="user">
+<label class="btn" for="cam">Photo lo aur attendance lagao</label>
+<p id="msg" role="status"></p>
+<h2>Aaj ki attendance</h2><div id="list"></div>
+<h2>Is mahine ka tracker</h2><div id="month"></div>
+<button class="btn" id="csv">Excel (CSV) download</button>
+</main><script>
+const $=id=>document.getElementById(id),KEY='haziri';
+let data=[],db;
+const tx=m=>db.transaction('s',m).objectStore('s');
+const day=t=>new Date(t).toLocaleDateString('en-CA');
+const say=t=>$('msg').textContent=t;
+function save(next){return new Promise(ok=>{const fail=()=>{say('Save nahi hua. Storage check karo.');ok(false)};try{const t=db.transaction('s','readwrite');t.objectStore('s').put(next,'all');t.oncomplete=()=>{data=next;ok(true)};t.onabort=fail}catch(e){fail()}})}
+function el(tag,text){const e=document.createElement(tag);if(text)e.textContent=text;return e}
+function render(){
+ const now=Date.now();
+ $('today').textContent=new Date().toDateString();
+ const list=$('list');list.textContent='';
+ const todays=data.filter(r=>day(r.t)===day(now));
+ if(!todays.length)list.append(el('p','Abhi koi entry nahi. Naam likho aur photo lo.'));
+ todays.forEach(r=>{
+  const row=el('div');row.className='row';
+  const img=el('img');img.src=r.p;img.alt='';
+  const info=el('div',r.n);info.append(el('small',(r.k||'IN')+' '+new Date(r.t).toLocaleTimeString()));
+  const b=el('button','Delete');b.className='del';
+  b.onclick=()=>{if(b.textContent==='Delete'){b.textContent='Pakka?';return}save(data.filter(x=>x.t!==r.t)).then(ok=>ok&&render())};
+  row.append(img,info,b);list.append(row)});
+ const m=$('month');m.textContent='';
+ const counts={};
+ data.filter(r=>day(r.t).slice(0,7)===day(now).slice(0,7)).forEach(r=>{const k=r.n.toLowerCase();counts[k]=counts[k]||{n:r.n,d:new Set()};counts[k].d.add(day(r.t))});
+ Object.values(counts).forEach(c=>{const row=el('div');row.className='row';row.append(el('div',c.n),el('strong',c.d.size+' din'));m.append(row)});
+ if(!m.children.length)m.append(el('p','Is mahine ka data yahan dikhega.'));
+}
+$('cam').onchange=e=>{
+ const f=e.target.files[0];e.target.value='';
+ if(!f)return;
+ const n=$('name').value.trim();
+ if(!n){say('Pehle naam likho, phir photo lo.');return}
+ const img=new Image(),url=URL.createObjectURL(f);
+ img.onerror=()=>say('Photo nahi khuli. Dobara lo.');
+ img.onload=async()=>{
+  const k=$('kind').value,s=Math.min(1,240/Math.max(img.width,img.height)),c=el('canvas');
+  c.width=img.width*s;c.height=img.height*s;
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  URL.revokeObjectURL(url);
+  if(data.some(r=>r.n.toLowerCase()===n.toLowerCase()&&(r.k||'IN')===k&&day(r.t)===day(Date.now()))){say(n+': aaj ka '+k+' lag chuka hai.');return}
+  if(await save([{n,k,t:Date.now(),p:c.toDataURL('image/jpeg',.6)},...data])){say(n+': '+k+' lag gaya.');render()}
+ };
+ img.src=url;
+};
+$('csv').onclick=()=>{
+ const q=v=>'"'+String(v).replace(/^[=+\-@]/,"'$&").replace(/"/g,'""')+'"';
+ const rows=[['Naam','Date','IN/OUT','Time'],...data.map(r=>[r.n,day(r.t),r.k||'IN',new Date(r.t).toLocaleTimeString()])];
+ const a=el('a');a.href=URL.createObjectURL(new Blob([rows.map(x=>x.map(q).join(',')).join('\n')],{type:'text/csv'}));
+ a.download='attendance.csv';a.click();
+};
+const open_=indexedDB.open(KEY,1);
+open_.onupgradeneeded=()=>open_.result.createObjectStore('s');
+open_.onerror=()=>say('Storage nahi khula. Normal (non-incognito) Chrome use karo.');
+open_.onsuccess=()=>{db=open_.result;const g=tx('readonly').get('all');g.onsuccess=()=>{data=g.result||[];render()}};
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
